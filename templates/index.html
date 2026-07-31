@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Uji Model YOLO - best.pt</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen p-4 flex flex-col items-center">
+
+    <header class="text-center mb-6">
+        <h1 class="text-3xl font-bold text-blue-400">🔍 Testing Model Object Detection</h1>
+        <p class="text-gray-400 text-sm mt-1">Uji coba kustomisasi model <span class="font-mono bg-gray-800 px-2 py-1 rounded">best.pt</span></p>
+    </header>
+
+    <!-- Pilihan Menu Feature -->
+    <div class="flex flex-wrap justify-center gap-2 mb-6">
+        <button onclick="switchTab('realtime')" class="tab-btn bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-lg font-medium">📷 Real-time Feed</button>
+        <button onclick="switchTab('capture')" class="tab-btn bg-gray-800 hover:bg-gray-700 px-4 py-2 rounded-lg font-medium">📸 Foto dari Kamera</button>
+        <button onclick="switchTab('upload_img')" class="tab-btn bg-gray-800 hover:bg-gray-700 px-4 py-2 rounded-lg font-medium">🖼️ Upload Foto</button>
+        <button onclick="switchTab('upload_vid')" class="tab-btn bg-gray-800 hover:bg-gray-700 px-4 py-2 rounded-lg font-medium">🎥 Rekam / Upload Video</button>
+    </div>
+
+    <!-- MAIN CONTAINER -->
+    <div class="w-full max-w-2xl bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700 flex flex-col items-center">
+
+        <!-- Pengaturan Model (Confidence Slider) -->
+        <div class="w-full bg-gray-700 p-4 rounded-lg mb-6 text-center">
+            <label for="confSlider" class="font-medium">Tingkat Kepercayaan (Confidence): <span id="confValue" class="font-bold text-blue-400">0.25</span></label>
+            <input type="range" id="confSlider" min="0.1" max="1.0" step="0.05" value="0.25" class="w-full mt-2 cursor-pointer" oninput="document.getElementById('confValue').innerText = this.value">
+        </div>
+
+        <!-- 1. Real-time Live Feed -->
+        <div id="sec-realtime" class="w-full text-center">
+            <h2 class="text-lg font-semibold mb-2">Streaming Realtime Kamera</h2>
+            <p class="text-xs text-yellow-400 mb-2">*Hanya berfungsi jika dijalankan di lokal/laptop</p>
+            <div class="overflow-hidden rounded-lg border border-gray-600 bg-black flex justify-center">
+                <img src="/video_feed" class="w-full max-h-[450px] object-contain" alt="Realtime Video Stream">
+            </div>
+        </div>
+
+        <!-- 2. Capture Photo -->
+        <div id="sec-capture" class="w-full text-center hidden">
+            <h2 class="text-lg font-semibold mb-2">Ambil Foto untuk Deteksi</h2>
+            <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden" onchange="processCapture(this)">
+            <button onclick="document.getElementById('cameraInput').click()" class="bg-green-600 hover:bg-green-500 px-6 py-3 rounded-lg font-bold mb-4">
+                📸 Buka Kamera HP & Memfoto
+            </button>
+            <div id="captureResult" class="mt-2 hidden flex flex-col items-center">
+                <p class="text-sm text-gray-400 mb-1">Hasil Bounding Box:</p>
+                <img id="captureImg" class="w-full rounded-lg border border-blue-500">
+                <div id="downloadCaptureContainer" class="mt-3"></div>
+            </div>
+        </div>
+
+        <!-- 3. Upload Photo -->
+        <div id="sec-upload_img" class="w-full text-center hidden">
+            <h2 class="text-lg font-semibold mb-2">Upload Foto dari Galeri</h2>
+            <input type="file" id="imageFileInput" accept="image/*" class="mb-4 text-sm text-gray-300">
+            <button onclick="uploadImage()" class="bg-blue-600 hover:bg-blue-500 px-6 py-2 rounded-lg font-bold">Proses Foto</button>
+            <div id="uploadImgResult" class="mt-4 hidden flex flex-col items-center">
+                <img id="uploadedResultImg" class="w-full rounded-lg border border-blue-500">
+                <div id="downloadImgContainer" class="mt-3"></div>
+            </div>
+        </div>
+
+        <!-- 4. Upload/Record Video -->
+        <div id="sec-upload_vid" class="w-full text-center hidden">
+            <h2 class="text-lg font-semibold mb-2">Rekam atau Upload Video</h2>
+            <input type="file" id="videoFileInput" accept="video/*" capture="environment" class="mb-4 text-sm text-gray-300">
+            <button onclick="uploadVideo()" class="bg-purple-600 hover:bg-purple-500 px-6 py-2 rounded-lg font-bold">Proses Video</button>
+            <div id="uploadVidResult" class="mt-4 hidden flex flex-col items-center">
+                <p class="text-sm text-gray-400 mb-1">Hasil Bounding Box Video:</p>
+                <video id="uploadedResultVid" controls class="w-full rounded-lg border border-purple-500"></video>
+                <div id="downloadVidContainer" class="mt-3"></div>
+            </div>
+        </div>
+
+        <!-- Loading Spinner -->
+        <div id="loading" class="hidden my-4 text-blue-400 flex items-center gap-2">
+            <div class="animate-spin h-5 w-5 border-2 border-blue-400 border-t-transparent rounded-full"></div>
+            <span>Memproses model YOLO... (Ini mungkin memakan waktu)</span>
+        </div>
+
+    </div>
+
+    <script>
+        // Mengganti Tab Tampilan
+        function switchTab(tabName) {
+            ['realtime', 'capture', 'upload_img', 'upload_vid'].forEach(id => {
+                document.getElementById('sec-' + id).classList.add('hidden');
+            });
+            document.getElementById('sec-' + tabName).classList.remove('hidden');
+        }
+
+        // Tampilkan Indikator Loading
+        function showLoading(state) {
+            const el = document.getElementById('loading');
+            if (state) el.classList.remove('hidden');
+            else el.classList.add('hidden');
+        }
+
+        // Fungsi Pembuat Tombol Download
+        function createDownloadButton(containerId, url, filename) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = ''; // Hapus tombol lama jika ada
+            const btn = document.createElement('a');
+            btn.href = url;
+            btn.download = filename;
+            btn.className = 'inline-block bg-green-600 hover:bg-green-500 px-4 py-2 rounded-lg font-bold text-white transition-colors';
+            btn.innerText = '⬇️ Download Hasil';
+            container.appendChild(btn);
+        }
+
+        // Proses Ambil Foto Langsung
+        async function processCapture(input) {
+            if (!input.files || !input.files[0]) return;
+            showLoading(true);
+            
+            const formData = new FormData();
+            formData.append('image', input.files[0]);
+            formData.append('conf', document.getElementById('confSlider').value);
+
+            const res = await fetch('/predict_image', { method: 'POST', body: formData });
+            const data = await res.json();
+            showLoading(false);
+
+            if (data.result_url) {
+                document.getElementById('captureImg').src = data.result_url;
+                document.getElementById('captureResult').classList.remove('hidden');
+                createDownloadButton('downloadCaptureContainer', data.result_url, 'yolo_capture.jpg');
+            }
+        }
+
+        // Proses Upload Foto
+        async function uploadImage() {
+            const fileInput = document.getElementById('imageFileInput');
+            if (!fileInput.files[0]) return alert('Pilih foto terlebih dahulu!');
+            showLoading(true);
+
+            const formData = new FormData();
+            formData.append('image', fileInput.files[0]);
+            formData.append('conf', document.getElementById('confSlider').value);
+
+            const res = await fetch('/predict_image', { method: 'POST', body: formData });
+            const data = await res.json();
+            showLoading(false);
+
+            if (data.result_url) {
+                document.getElementById('uploadedResultImg').src = data.result_url;
+                document.getElementById('uploadImgResult').classList.remove('hidden');
+                createDownloadButton('downloadImgContainer', data.result_url, 'yolo_image.jpg');
+            }
+        }
+
+        // Proses Upload / Rekam Video
+        async function uploadVideo() {
+            const fileInput = document.getElementById('videoFileInput');
+            if (!fileInput.files[0]) return alert('Pilih atau rekam video terlebih dahulu!');
+            showLoading(true);
+
+            const formData = new FormData();
+            formData.append('video', fileInput.files[0]);
+            formData.append('conf', document.getElementById('confSlider').value);
+
+            const res = await fetch('/predict_video', { method: 'POST', body: formData });
+            const data = await res.json();
+            showLoading(false);
+
+            if (data.result_url) {
+                document.getElementById('uploadedResultVid').src = data.result_url;
+                document.getElementById('uploadVidResult').classList.remove('hidden');
+                createDownloadButton('downloadVidContainer', data.result_url, 'yolo_video.mp4');
+            }
+        }
+    </script>
+</body>
+</html>
